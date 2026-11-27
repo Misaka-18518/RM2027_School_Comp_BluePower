@@ -106,6 +106,7 @@ public:
 
     void SetTargetSpeed(float _targetSpeed);
     void SetTargetAngle(float _targetAngle);
+    void ResetPosition();   // 把当前位置记为 0，清目标/PID，停止
     void Stop();
 
 private:
@@ -114,6 +115,8 @@ private:
 
     int16_t IntensityCalc();
     int32_t lastRead = 0;
+    bool firstFeedback = true;           // 上电第一帧反馈只建立基准，不计角度增量
+    bool positionResetPending = false;   // 复位后等下一次反馈再取基准，避免用旧帧
 };
 /*结构体成员取值定义组------------------------------------------------------*/
 

@@ -13,7 +13,9 @@
 #define GET_SERVO_POS(ID)  (uint32_t)(log2(ID))
 /*枚举类型定义------------------------------------------------------------*/
 typedef enum{
-    POSITION_180,SPEED_360
+    POSITION_180,   // 180° 舵机：0~180° -> 0.5~2.5ms
+    SPEED_360,      // 360° 连续旋转舵机
+    POSITION_270    // 270° 舵机：0~270° -> 0.5~2.5ms
 }SERVO_TYPE_E;
 /*结构体定义--------------------------------------------------------------*/
 /*
@@ -22,7 +24,7 @@ typedef enum{
 typedef struct{
     SERVO_TYPE_E servoType;
     uint32_t servoID;
-    float firstAngle,angleLimit_Min,angleLimit_Max;//only valid for POSITION_180 servo
+    float firstAngle,angleLimit_Min,angleLimit_Max;//only valid for POSITION_180 / POSITION_270 servo
 }SERVO_INIT_T;
 
 typedef struct{

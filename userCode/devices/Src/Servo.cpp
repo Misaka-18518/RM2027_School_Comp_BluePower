@@ -35,17 +35,16 @@ Servo::Servo(SERVO_INIT_T *servoInit) {
 
     servo_IDs |= deviceID;
     servoType = servoInit->servoType;
-    float duty;
+    // 不在全局构造阶段写 CCR：此时 MX_TIM1_Init()/MX_TIM8_Init() 还没执行，
+    // htim1.Instance 还是空指针。首次 SetTargetAngle() 会启动 PWM，
+    // Handle() 再在定时器初始化之后写占空比。
     if(servoType == POSITION_180) {
         duty = AFFINE(0,180,0.025,0.125,servoInit->firstAngle);
+    }else if(servoType == POSITION_270){
+        duty = AFFINE(0,270,0.025,0.125,servoInit->firstAngle);
     }else if(servoType == SPEED_360){
         duty = 0.075;
     }
-    auto pos = GET_SERVO_POS(deviceID);
-
-    __HAL_TIM_SET_COMPARE(servoInfo[pos].handleTypeDef,servoInfo[pos].timChannel,
-            htim1.Instance->ARR*duty);
-
 }
 
 void Servo::stop() {
@@ -86,12 +85,14 @@ void Servo::SetTargetSpeed(float _targetSpeed) {
  * @brief 舵机的控制驱动函数
  */
 void Servo::Handle() {
-    if (servoType == POSITION_180){
-        duty = AFFINE(0,180,0.025,0.125,targetAngle);
+    if (servoType == POSITION_180 || servoType == POSITION_270){
+        const float angleMax = (servoType == POSITION_270) ? 270.0f : 180.0f;
+        duty = AFFINE(0,angleMax,0.025,0.125,targetAngle);
         auto pos = GET_SERVO_POS(deviceID);
 
+        // 用当前舵机所属定时器的 ARR，避免 TIM8 舵机误用 TIM1 的周期
         __HAL_TIM_SET_COMPARE(servoInfo[pos].handleTypeDef,servoInfo[pos].timChannel,
-                              htim1.Instance->ARR*duty);
+                              servoInfo[pos].handleTypeDef->Instance->ARR*duty);
 
     }else if(servoType == SPEED_360){
 

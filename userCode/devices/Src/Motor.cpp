@@ -39,10 +39,28 @@ float PID::PIDCalc(float target,float feedback) {
     PIDInfo.ref = target;
     PIDInfo.err[3] = PIDInfo.ref - PIDInfo.fdb;
     PIDInfo.componentKp = PIDInfo.err[3] * PIDInfo.kp;
-    PIDInfo.errSum += PIDInfo.err[3];
-    INRANGE(PIDInfo.errSum, -1 * PIDInfo.componentKiMax / PIDInfo.ki, PIDInfo.componentKiMax / PIDInfo.ki);
-    PIDInfo.componentKi = PIDInfo.errSum * PIDInfo.ki;
     PIDInfo.componentKd = (PIDInfo.err[3] - PIDInfo.err[2]) * PIDInfo.kd;
+
+    // 积分项：
+    // 1) ki=0 或 kiMax=0 时直接清积分，避免出现 kiMax/ki 的除零；
+    // 2) 误差累加先按积分输出上限限幅，防止积分项越界；
+    // 3) 条件积分：输出已经饱和、且误差还在往同方向推时停止累加，防止 windup。
+    if (PIDInfo.ki != 0.0f && PIDInfo.componentKiMax > 0.0f) {
+        float errSumNext = PIDInfo.errSum + PIDInfo.err[3];
+        float errSumMax = PIDInfo.componentKiMax / fabsf(PIDInfo.ki);
+        INRANGE(errSumNext, -errSumMax, errSumMax);
+
+        float outputNext = PIDInfo.componentKp + errSumNext * PIDInfo.ki + PIDInfo.componentKd;
+        bool saturatedPos = (outputNext >= PIDInfo.outputMax) && (PIDInfo.err[3] > 0.0f);
+        bool saturatedNeg = (outputNext <= -PIDInfo.outputMax) && (PIDInfo.err[3] < 0.0f);
+        if (!saturatedPos && !saturatedNeg) {
+            PIDInfo.errSum = errSumNext;
+        }
+    } else {
+        PIDInfo.errSum = 0.0f;
+    }
+
+    PIDInfo.componentKi = PIDInfo.errSum * PIDInfo.ki;
     INRANGE(PIDInfo.componentKp, -1 * PIDInfo.componentKpMax, PIDInfo.componentKpMax);
     INRANGE(PIDInfo.componentKi, -1 * PIDInfo.componentKiMax, PIDInfo.componentKiMax);
     INRANGE(PIDInfo.componentKd, -1 * PIDInfo.componentKdMax, PIDInfo.componentKdMax);
@@ -269,6 +287,25 @@ void Motor::SetTargetAngle(float _targetAngle) {
     targetAngle = _targetAngle;
 }
 
+void Motor::ResetPosition() {
+    if (idConflictFlag) {
+        return;   // ID 冲突对象不参与控制
+    }
+    targetSpeed = 0.0f;
+    targetAngle = 0.0f;
+    speedPID.PIDInfo.errSum = 0.0f;
+    anglePID.PIDInfo.errSum = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        speedPID.PIDInfo.err[i] = 0.0f;
+        anglePID.PIDInfo.err[i] = 0.0f;
+    }
+    speedPID.PIDInfo.output = 0.0f;
+    anglePID.PIDInfo.output = 0.0f;
+    state.angle = 0.0f;
+    positionResetPending = true;
+    stopFlag = 1;
+}
+
 void Motor::Stop() {
     stopFlag = 1;
 }
@@ -284,6 +321,16 @@ void Motor::MotorStateUpdate() {
     state.speed = feedback.speed/reductionRatio;
     state.moment = feedback.moment;
     state.temperature = feedback.temp;
+
+    // 上电第一帧 / 急停复位后的第一帧反馈：以当前编码器值重新建立 0 点，
+    // 避免把旧 lastRead 的差值算进来。编码器角度是相对量，必须从这里开始累计。
+    if (firstFeedback || positionResetPending) {
+        lastRead = feedback.angle;
+        state.angle = 0.0f;
+        firstFeedback = false;
+        positionResetPending = false;
+        return;
+    }
 
     float realAngle = state.angle;
     float thisAngle = feedback.angle;

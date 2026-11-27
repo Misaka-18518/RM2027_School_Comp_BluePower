@@ -65,6 +65,11 @@ void ChassisStart(){
  * @callergraph void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) in Device.cpp
  */
 void ChassisHandle() {
+#if CHASSIS_DISABLE
+    // 底盘禁用：每个控制周期强制停车，防止任何路径把目标速度重新写进去。
+    // 电机对象仍然 Handle()，所以 CAN 反馈、温度和调试数据都正常，只是输出电流为 0。
+    ChassisStop();
+#endif
     // bus-off 自动恢复已在 Src/can.c 里用 AutoBusOff=ENABLE 交给硬件处理，
     // 不要在 1ms 控制中断里手动进/出 CAN 初始化模式：会阻塞控制周期，也会把 HAL 状态机搞乱。
     if(ChassisStopFlag == 0) {
@@ -82,16 +87,27 @@ void ChassisHandle() {
  * @param _rtV 底盘旋转速度
  */
 void ChassisSetVelocity(float _fbV,float _lrV,float _rtV){
+#if CHASSIS_DISABLE
+    // 底盘禁用：忽略 ControlTask 的摇杆输出，并保持刹车状态。
+    (void)_fbV;
+    (void)_lrV;
+    (void)_rtV;
+    ChassisStop();
+#else
     ChassisStopFlag = 0;
     FBVelocity = _fbV;
     LRVelocity = _lrV;
     RTVelocity = _rtV;
+#endif
 }
 /**
  * @brief 执行急停模式的底盘任务处理
  */
 void ChassisStop(){
     ChassisStopFlag = 1;
+    FBVelocity = 0.0f;
+    LRVelocity = 0.0f;
+    RTVelocity = 0.0f;
     CMFL.Stop();
     CMFR.Stop();
     CMBL.Stop();
